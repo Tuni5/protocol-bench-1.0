@@ -1,0 +1,993 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>protocol-bench · UART</title>
+<style>
+  :root {
+    --bg: #eef0f3; --panel: #ffffff; --panel-2: #f6f7f9;
+    --ink: #1a2027; --muted: #5b6672; --rule: #d5dae0; --rule-2: #c3cad2;
+    --reference: #8c96a3; --sent: #0b63ce; --received: #7a3db8;
+    --accent-bg: #e3eefb;
+    --ok: #2f9e44; --bad: #d9363e; --on-accent: #ffffff;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101419; --panel: #181d24; --panel-2: #1f252d;
+      --ink: #e4e8ec; --muted: #9aa4af; --rule: #2e3640; --rule-2: #3d4652;
+      --reference: #6e7985; --sent: #5aa2ff; --received: #c49bff;
+      --accent-bg: #16304f;
+      --ok: #4cc26a; --bad: #ff6a70; --on-accent: #0b1420;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--sent); outline-offset: 2px; }
+  .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+           padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--rule); }
+  header h1 { font-size: 16px; font-weight: 600; margin: 0; }
+  header h1 span { color: var(--muted); font-weight: 400; }
+  .connection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+  .status i { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); }
+  .status.online i { background: var(--ok); }
+
+  /* Whole window: header on top, below it the work area (scrolls) and the runs panel. */
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; }
+  header { flex: none; }
+  .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 640px;
+            gap: 16px; padding: 16px 20px; }
+  main { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 16px; }
+  .runs-panel { min-height: 0; }
+  @media (max-width: 1200px) {
+    body { display: block; }
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    main { overflow: visible; }
+    .runs-panel { height: 600px; }
+  }
+  .card { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; }
+  .card > h2 { font-size: 13px; font-weight: 600; margin: 0; padding: 10px 14px;
+               border-bottom: 1px solid var(--rule); }
+
+  .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+              gap: 16px 24px; padding: 14px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field > label, .field > .label { font-size: 12px; color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .hint { font-size: 12.5px; color: var(--muted); }
+  .hint.bad { color: var(--bad); }
+  select, input[type=text], input[type=number] {
+    height: 34px; padding: 0 10px; border: 1px solid var(--rule-2); border-radius: 5px; background: var(--panel); }
+  input[type=number] { width: 96px; }
+  input[type=range] { flex: 1; min-width: 140px; accent-color: var(--sent); }
+  .btn { height: 34px; padding: 0 14px; border: 1px solid var(--rule-2); border-radius: 5px;
+         background: var(--panel); cursor: pointer; }
+  .btn.primary { background: var(--sent); border-color: var(--sent); color: var(--on-accent); font-weight: 600; }
+  .spin { display: inline-flex; align-items: stretch; }
+  .spin input { border-radius: 5px 0 0 5px; }
+  .spin-buttons { display: flex; flex-direction: column; border: 1px solid var(--rule-2); border-left: 0;
+                  border-radius: 0 5px 5px 0; overflow: hidden; }
+  .spin-buttons button { flex: 1; width: 24px; border: 0; padding: 0; background: var(--panel);
+                         cursor: pointer; font-size: 11px; line-height: 1; color: var(--muted); }
+  .spin-buttons button:hover { background: var(--panel-2); color: var(--ink); }
+  .spin-buttons button + button { border-top: 1px solid var(--rule-2); }
+  .chips button { height: 28px; padding: 0 10px; border: 1px solid var(--rule-2); border-radius: 14px;
+                  background: var(--panel); cursor: pointer; font-size: 12.5px; }
+  .segmented { display: inline-flex; border: 1px solid var(--rule-2); border-radius: 5px; overflow: hidden; }
+  .segmented button { border: 0; background: var(--panel); height: 32px; padding: 0 12px; cursor: pointer; }
+  .segmented button[aria-pressed=true] { background: var(--accent-bg); color: var(--sent); font-weight: 600; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+             padding: 12px 14px; border-top: 1px solid var(--rule); }
+  .error { color: var(--bad); font-size: 13px; }
+
+  .scope { padding: 8px 14px 12px; overflow-x: auto; }
+  svg { display: block; width: 100%; min-width: 700px; }
+  #scope { height: 480px; }   /* fixed height; the drawing width follows the window */
+  svg .grid { stroke: var(--rule); stroke-dasharray: 2 5; opacity: .7; }
+  svg .axis { stroke: var(--rule-2); }
+  svg .trace-reference { fill: none; stroke: var(--reference); stroke-width: 2; }
+  svg .trace-sent { fill: none; stroke: var(--sent); stroke-width: 2.4; }
+  svg .trace-received { fill: none; stroke: var(--received); stroke-width: 2.4; }
+  svg .after-recording { stroke-dasharray: 4 4; opacity: .6; }
+  svg .frame-band { fill: color-mix(in srgb, var(--ink) 5%, transparent); }
+  svg .frame-start { stroke: var(--rule-2); stroke-width: 1; }
+  svg .byte { stroke-width: 1.2; }
+  svg .byte-ref { fill: color-mix(in srgb, var(--reference) 12%, transparent); stroke: var(--reference); }
+  svg .byte-text.byte-ref { fill: var(--muted); stroke: none; }
+  svg .byte-sent { fill: color-mix(in srgb, var(--sent) 12%, transparent); stroke: var(--sent); }
+  svg .byte-ok { fill: color-mix(in srgb, var(--ok) 12%, transparent); stroke: var(--ok); }
+  svg .byte-noise { fill: color-mix(in srgb, #c98a00 14%, transparent); stroke: #c98a00; }
+  svg .byte-bad { fill: color-mix(in srgb, var(--bad) 14%, transparent); stroke: var(--bad); }
+  svg .byte-text { font: 600 12px ui-monospace, Consolas, monospace; text-anchor: middle; dominant-baseline: central; }
+  svg .byte-text.byte-sent { fill: var(--sent); stroke: none; }
+  svg .byte-text.byte-ok { fill: var(--ok); stroke: none; }
+  svg .byte-text.byte-noise { fill: #c98a00; stroke: none; }
+  svg .byte-text.byte-bad { fill: var(--bad); stroke: none; }
+  svg .bit-label { fill: var(--muted); font: 11.5px ui-monospace, Consolas, monospace; text-anchor: middle; }
+  svg .tick-label { fill: var(--muted); font: 11px system-ui, sans-serif; text-anchor: middle; }
+  svg .row-title { fill: var(--ink); font: 600 13px system-ui, sans-serif; }
+  svg .row-note { fill: var(--muted); font: 11.5px system-ui, sans-serif; }
+  svg .stale { opacity: .35; }
+  svg .reading-ok { fill: var(--ok); }
+  svg .reading-bad { fill: var(--bad); }
+  svg .sample-dot { fill: var(--received); }
+  svg .noisy-ring { fill: none; stroke: #c98a00; stroke-width: 1.6; }
+  svg .reading-label { font: 600 12px ui-monospace, Consolas, monospace; text-anchor: middle; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--muted); padding-top: 6px; }
+  .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 6px; }
+
+  .console-card { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+  .console-card h2 { display: flex; align-items: center; justify-content: space-between; }
+  .console-card h2 .btn { height: 26px; padding: 0 10px; font-size: 12px; font-weight: 400; }
+  .console { flex: 1; min-height: 0; overflow: auto; background: var(--panel-2); }
+  .runs { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .runs th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 600;
+             padding: 7px 8px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+  .runs td { padding: 5px 8px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+  .runs tr.first-of-run td { border-top: 2px solid var(--rule-2); }
+  .runs td.value { font-family: ui-monospace, Consolas, monospace; }
+  .runs td.meta { color: var(--muted); }
+  .runs td.sent { color: var(--sent); }
+  .runs .char { display: inline-block; width: 2.6ch; opacity: .8; }
+  .runs td.ok { color: var(--ok); }
+  .runs td.bad, .runs td.error { color: var(--bad); }
+  .runs .empty td { color: var(--muted); border: 0; padding-top: 12px; }
+
+  .log { height: 220px; overflow: auto; padding: 8px 14px; background: var(--panel-2);
+         font: 12.5px/1.6 ui-monospace, Consolas, monospace; }
+  .log div { white-space: pre; }
+  .log .to-pico { color: var(--sent); }
+  .log .from-pico { color: var(--received); }
+  .log .empty { color: var(--muted); font-family: system-ui, sans-serif; white-space: normal; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>protocol-bench <span>UART · clock deviation</span></h1>
+  <div class="connection">
+    <select id="port" aria-label="Serial port"></select>
+    <button class="btn" id="refresh-ports">Refresh</button>
+    <button class="btn" id="connect">Connect</button>
+    <span class="status" id="status"><i></i><span id="status-text">Not connected</span></span>
+  </div>
+</header>
+
+<div class="layout">
+<main>
+  <section class="card" aria-label="Settings">
+    <h2>Settings</h2>
+    <div class="settings">
+      <div class="field">
+        <label for="baud">Baud rate</label>
+        <select id="baud">
+          <option>1200</option><option>2400</option><option>4800</option>
+          <option>9600</option><option>19200</option><option>38400</option><option>57600</option>
+          <option selected>115200</option><option>230400</option><option>460800</option><option>921600</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <span class="label" id="frame-label">Frame format</span>
+        <div class="row" role="group" aria-labelledby="frame-label">
+          <select id="data-bits" aria-label="Data bits">
+            <option>5</option><option>6</option><option>7</option><option selected>8</option><option>9</option>
+          </select>
+          <select id="parity" aria-label="Parity">
+            <option value="N" selected>N</option><option value="E">E</option><option value="O">O</option>
+          </select>
+          <select id="stop-bits" aria-label="Stop bits">
+            <option value="1" selected>1</option><option value="1.5">1.5</option><option value="2">2</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="payload">Payload</label>
+        <div class="row">
+          <div class="segmented" role="group" aria-label="Payload format">
+            <button id="mode-ascii" aria-pressed="true">ASCII</button>
+            <button id="mode-hex" aria-pressed="false">HEX</button>
+          </div>
+          <input type="text" id="payload" class="mono" value="OK" style="flex:1;min-width:120px">
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="deviation-slider">Transmitter clock deviation</label>
+        <div class="row">
+          <input type="range" id="deviation-slider" min="-50" max="100" step="0.01" value="0">
+          <span class="spin">
+            <input type="text" id="deviation" inputmode="decimal" value="0" style="width:84px" aria-label="Deviation in percent">
+            <span class="spin-buttons">
+              <button type="button" id="deviation-up" aria-label="Increase by 0.01 %">▴</button>
+              <button type="button" id="deviation-down" aria-label="Decrease by 0.01 %">▾</button>
+            </span>
+          </span>
+          <span>%</span>
+        </div>
+        <div class="row chips">
+          <button data-deviation="-25">−25 %</button><button data-deviation="-5">−5 %</button>
+          <button data-deviation="-2">−2 %</button><button data-deviation="0">0</button>
+          <button data-deviation="2">+2 %</button><button data-deviation="5">+5 %</button>
+        </div>
+        <div class="hint" id="deviation-info"></div>
+      </div>
+
+      <div class="field">
+        <label for="oversampling">Receiver</label>
+        <select id="oversampling">
+          <option value="16" selected>16× oversampling, majority of 3</option>
+          <option value="8">8× oversampling, majority of 3</option>
+          <option value="1">Single sample in the bit middle</option>
+        </select>
+        <div class="hint">Three samples centered on the bit middle, one sample step apart, decided by majority. 16× matches the STM32 USART with ONEBIT = 0.</div>
+      </div>
+
+      <div class="field">
+        <label for="divider">RX sample divider</label>
+        <div class="row chips">
+          <input type="number" id="divider" min="1" max="65535" step="1" value="1">
+          <button data-divider="1">1</button><button data-divider="4">4</button>
+          <button data-divider="16">16</button><button data-divider="64">64</button>
+        </div>
+        <div class="hint" id="capture-info"></div>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="run">Run</button>
+      <span class="error" id="error" role="alert"></span>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Waveforms">
+    <h2>Waveforms</h2>
+    <div class="scope">
+      <svg id="scope" role="img" aria-label="Reference, sent and received waveform"></svg>
+      <div class="legend">
+        <span><i style="background:var(--reference)"></i>reference: nominal clock</span>
+        <span><i style="background:var(--sent)"></i>sent: what the Pico plays on TX</span>
+        <span><i style="background:var(--received)"></i>received: what the Pico recorded on RX</span>
+        <span><i style="background:none;border:1.2px solid var(--ok);width:22px;height:11px;border-radius:2px"></i>byte from the falling start edge: gray should and blue sent to the end of the stop bit, received to the stop bit decision; green correct, amber noise (NE), red wrong (FE framing, PE parity)</span>
+        <span><b class="mono" style="color:var(--ok)">1</b> / <b class="mono" style="color:var(--bad)">0</b>
+              receiver decision: as reference / wrong; dots are the samples it used</span>
+        <span><i style="background:none;border:1.6px solid #c98a00;width:11px;height:11px;border-radius:50%"></i>samples disagreed (noise)</span>
+      </div>
+    </div>
+  </section>
+
+
+  <section class="card" aria-label="Serial log">
+    <h2>Serial log</h2>
+    <div class="log" id="log"><span class="empty">Commands to the Pico and its answers appear here.</span></div>
+  </section>
+</main>
+
+<aside class="runs-panel">
+  <section class="card console-card" aria-label="Runs">
+    <h2>Runs <button class="btn" id="console-clear">Clear</button></h2>
+    <div class="console">
+      <table class="runs">
+        <thead><tr><th>#</th><th>Clock</th><th title="Transmitter baud rate measured from the recorded edges">Measured</th><th>RX</th><th>Should</th><th>Sent</th><th>Received</th><th>Error</th></tr></thead>
+        <tbody id="runs"><tr class="empty"><td colspan="8">Each run adds one row per byte.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</aside>
+</div>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------------------
+// The GUI only collects settings and draws what the server returns.
+// All waveform computation happens in host/server.py.
+// ---------------------------------------------------------------------------
+
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  payloadMode: "ascii",   // "ascii" or "hex"
+  preview: null,          // last /api/preview answer
+  lastRun: null,          // { settingsKey, result } of the last /api/run
+  connected: false,
+};
+
+const LOG_LINE_MAX = 160;
+const PREVIEW_DELAY_MS = 120;
+
+// --- server access ----------------------------------------------------------
+
+async function api(method, path, body) {
+  let response;
+  try {
+    response = await fetch(path, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new Error("Server not reachable. Start it with: python host\\server.py");
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(describeError(data.detail));
+    error.transcript = data.detail?.transcript ?? [];
+    throw error;
+  }
+  return data;
+}
+
+function describeError(detail) {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return detail.map((d) => d.msg).join("; ");  // FastAPI validation
+  return detail?.message ?? "Request failed";
+}
+
+// --- settings ---------------------------------------------------------------
+
+function payloadBytes() {
+  const text = $("payload").value;
+  if (state.payloadMode === "ascii") {
+    const bytes = [...text].map((ch) => ch.charCodeAt(0));
+    if (bytes.some((b) => b > 0xff)) throw new Error("Payload contains characters above 0xFF.");
+    return bytes;
+  }
+  const tokens = text.trim().split(/[\s,]+/).filter(Boolean);
+  if (tokens.some((t) => !/^(0x)?[0-9a-f]{1,2}$/i.test(t))) {
+    throw new Error("HEX payload: bytes separated by spaces, e.g. 4F 4B.");
+  }
+  return tokens.map((t) => parseInt(t.replace(/^0x/i, ""), 16));
+}
+
+function readSettings() {
+  const bytes = payloadBytes();
+  if (bytes.length === 0) throw new Error("Enter a payload.");
+  return {
+    baud: Number($("baud").value),
+    data_bits: Number($("data-bits").value),
+    parity: $("parity").value,
+    stop_bits: Number($("stop-bits").value),
+    payload_hex: bytes.map((b) => b.toString(16).padStart(2, "0")).join(""),
+    clock_deviation_pct: deviationValue(),
+    divider: Number($("divider").value),
+    oversampling: Number($("oversampling").value),
+  };
+}
+
+let previewTimer = null;
+
+function onSettingsChanged() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(updatePreview, PREVIEW_DELAY_MS);
+}
+
+async function updatePreview() {
+  let settings;
+  try {
+    settings = readSettings();
+  } catch (error) {
+    showError(error.message);
+    return;
+  }
+  try {
+    state.preview = await api("POST", "/api/preview", settings);
+    showError("");
+    showSettingsInfo(settings);
+    drawScope();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+function showSettingsInfo(settings) {
+  const preview = state.preview;
+  $("deviation-info").textContent =
+    `Transmitter sends at ${Math.round(preview.sent_baud).toLocaleString("en-US")} baud ` +
+    `instead of ${settings.baud.toLocaleString("en-US")}.`;
+
+  const capture = preview.capture;
+  const info = $("capture-info");
+  if (!capture) {
+    info.textContent = "Connect the Pico to see sample rate and capture length.";
+    info.classList.remove("bad");
+    return;
+  }
+  info.textContent =
+    `${formatRate(capture.sample_rate_hz)}, ${formatTime(capture.sample_period_s)} per sample, ` +
+    `${capture.samples_per_bit.toFixed(1)} samples per bit. ` +
+    `Needs ${capture.samples_needed.toLocaleString("en-US")} of ` +
+    `${capture.max_samples.toLocaleString("en-US")} samples` +
+    (capture.fits ? "." : " – too long, increase the divider.");
+  info.classList.toggle("bad", !capture.fits);
+}
+
+// --- run --------------------------------------------------------------------
+
+async function run() {
+  let settings;
+  try {
+    settings = readSettings();
+  } catch (error) {
+    showError(error.message);
+    return;
+  }
+  $("run").textContent = "Running…";
+  try {
+    const result = await api("POST", "/api/run", settings);
+    state.lastRun = { settingsKey: JSON.stringify(settings), result };
+    appendLog(result.transcript);
+    appendRunToConsole(result);
+    showError("");
+    drawScope();
+  } catch (error) {
+    appendLog(error.transcript ?? []);
+    showError(error.message);
+  } finally {
+    $("run").textContent = "Run";
+  }
+}
+
+function lastRunIsCurrent() {
+  if (!state.lastRun) return false;
+  try {
+    return state.lastRun.settingsKey === JSON.stringify(readSettings());
+  } catch {
+    return false;
+  }
+}
+
+// --- connection -------------------------------------------------------------
+
+async function refreshPorts() {
+  try {
+    const ports = await api("GET", "/api/ports");
+    const select = $("port");
+    const previous = select.value;
+    select.innerHTML = "";
+    for (const { port, description } of ports) {
+      const option = new Option(`${port} – ${description}`, port);
+      select.add(option);
+    }
+    if (ports.some((p) => p.port === previous)) select.value = previous;
+    if (ports.length === 0) select.add(new Option("No serial ports found", ""));
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+async function toggleConnection() {
+  try {
+    if (state.connected) {
+      await api("POST", "/api/disconnect");
+      setConnected(null);
+    } else {
+      if (!$("port").value) throw new Error("Choose a serial port first.");
+      const result = await api("POST", "/api/connect", { port: $("port").value });
+      appendLog(result.transcript);
+      setConnected(result.identity);
+    }
+    showError("");
+    updatePreview();
+  } catch (error) {
+    appendLog(error.transcript ?? []);
+    showError(error.message);
+  }
+}
+
+function setConnected(identity) {
+  state.connected = identity !== null;
+  $("connect").textContent = state.connected ? "Disconnect" : "Connect";
+  $("status").classList.toggle("online", state.connected);
+  $("status-text").textContent = state.connected
+    ? `${identity.board} · ${formatRate(identity.f_sys_hz).replace("S/s", "Hz")} · firmware ${identity.version}`
+    : "Not connected";
+}
+
+async function loadStatus() {
+  try {
+    const status = await api("GET", "/api/status");
+    setConnected(status.identity);
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+// --- drawing ----------------------------------------------------------------
+
+const SCOPE = {
+  height: 480,
+  left: 110,
+  rightMargin: 15,
+  rows: {
+    reference: { high: 40, low: 100, bytes: 128, band: [24, 142] },
+    sent:      { high: 172, low: 232, bytes: 260, band: [156, 274] },
+    received:  { high: 326, low: 386, bytes: 414, band: [296, 428] },
+  },
+  axis: 446,
+};
+
+function drawScope() {
+  const preview = state.preview;
+  if (!preview) return;
+  const run = state.lastRun?.result ?? null;
+  const received = run?.received ?? null;
+  const current = lastRunIsCurrent();
+
+  const endTime = Math.max(
+    preview.reference.at(-1).end_s,
+    preview.sent.at(-1).end_s,
+    received ? received.duration_s : 0,
+    run && run.frames.length ? run.frames.at(-1).end_s : 0,
+  );
+  // Draw in screen pixels so text keeps its size however wide the window is.
+  const svg = $("scope");
+  const width = Math.max(700, svg.clientWidth);
+  svg.setAttribute("viewBox", `0 0 ${width} ${SCOPE.height}`);
+  SCOPE.right = width - SCOPE.rightMargin;
+  const x = (t) => SCOPE.left + (t / endTime) * (SCOPE.right - SCOPE.left);
+  const parts = [];
+
+  // Every byte as a block: a tinted band behind every second frame and a solid
+  // line at each falling start edge, separately for each trace.
+  parts.push(...frameBands(preview.reference_frames, x, SCOPE.rows.reference));
+  parts.push(...frameBands(preview.sent_frames, x, SCOPE.rows.sent));
+  if (received && current) parts.push(...frameBands(run.frames, x, SCOPE.rows.received));
+
+  // Fine bit grid of the reference.
+  for (const bit of preview.reference) {
+    parts.push(line(x(bit.start_s), 20, x(bit.start_s), SCOPE.axis, "grid"));
+  }
+
+  const ref = SCOPE.rows.reference;
+  parts.push(rowTitle("reference", ref, ""));
+  parts.push(stepPath(bitsToSteps(preview.reference), endTime, x, ref, "trace-reference"));
+  parts.push(...bitLabels(preview.reference, x, (ref.high + ref.low) / 2 + 4));   // inside the trace
+  parts.push(...byteLane(preview.reference_frames.map((f) => ({ ...f, style: "byte-ref" })), x, ref.bytes));
+
+  const deviation = preview.clock_deviation_pct;
+  parts.push(rowTitle("sent", SCOPE.rows.sent, `clock ${formatPercent(deviation, percentDecimals(deviation))}`));
+  parts.push(stepPath(bitsToSteps(preview.sent), endTime, x, SCOPE.rows.sent, "trace-sent"));
+  parts.push(...byteLane(preview.sent_frames.map((f) => ({ ...f, style: "byte-sent" })),
+                         x, SCOPE.rows.sent.bytes));
+
+  if (received) {
+    const note = current ? readingSummary(run) : "outdated – press Run";
+    parts.push(rowTitle("received", SCOPE.rows.received, note));
+    const receivedSteps = edgesToSteps(received.start_level, received.edge_times_s);
+    const group = [];
+    group.push(stepPath(receivedSteps, received.duration_s, x, SCOPE.rows.received, "trace-received"));
+    if (endTime > received.duration_s) {
+      // After the recording ends the line keeps its last level (TX idles there): dashed.
+      const lastLevel = receivedSteps.at(-1).level;
+      const y = lastLevel ? SCOPE.rows.received.high : SCOPE.rows.received.low;
+      group.push(`<path class="trace-received after-recording" d="M${x(received.duration_s).toFixed(1)} ${y} H${x(endTime).toFixed(1)}"/>`);
+    }
+    group.push(...readingMarks(run.readings, x, SCOPE.rows.received));
+    group.push(...byteLane(run.frames.map((f) => ({ ...f, style: frameStyle(f) })),
+                           x, SCOPE.rows.received.bytes));
+    parts.push(current ? group.join("") : `<g class="stale">${group.join("")}</g>`);
+  } else {
+    parts.push(rowTitle("received", SCOPE.rows.received, "no run yet"));
+  }
+
+  parts.push(...timeAxis(endTime, x));
+  $("scope").innerHTML = parts.join("");
+}
+
+// --- runs table: one row per byte, in the spirit of a logic analyzer table ------
+
+let runNumber = 0;
+
+function appendRunToConsole(result) {
+  runNumber += 1;
+  const body = $("runs");
+  body.querySelector(".empty")?.remove();
+
+  const deviation = result.clock_deviation_pct;
+  const decimals = percentDecimals(deviation);
+  const clock = formatPercent(deviation, decimals);
+
+  result.values.forEach((value, index) => {
+    const frame = result.frames[index];
+    const errors = [];
+    if (!frame) errors.push("missing");
+    if (frame?.framing_error) errors.push("framing");
+    if (frame?.parity_error) errors.push("parity");
+    if (frame?.noise) errors.push("noise");
+    const valueWrong = !frame || frame.value !== frame.expected;
+
+    const row = document.createElement("tr");
+    if (index === 0) row.className = "first-of-run";
+    row.innerHTML =
+      `<td class="meta">${index === 0 ? runNumber : ""}</td>` +
+      `<td class="meta">${index === 0 ? clock : ""}</td>` +
+      (index === 0 ? measuredCell(result, decimals) : `<td></td>`) +
+      `<td class="meta">${index === 0 ? `${result.oversampling}×` : ""}</td>` +
+      `<td class="value">${byteCell(value)}</td>` +
+      `<td class="value sent">${byteCell(value)}</td>` +
+      `<td class="value ${valueWrong ? "bad" : "ok"}">${frame ? byteCell(frame.value) : "–"}</td>` +
+      `<td class="error">${errors.join(", ")}</td>`;
+    body.appendChild(row);
+  });
+  const scroller = body.closest(".console");
+  scroller.scrollTop = scroller.scrollHeight;
+}
+
+// Deviation of the measured transmitter baud rate from the nominal one,
+// with the absolute value in the tooltip.
+function measuredCell(result, decimals) {
+  if (!result.measured_baud) return `<td class="meta">–</td>`;
+  const text = formatPercent((result.measured_baud / result.baud - 1) * 100, decimals);
+  const title = `${Math.round(result.measured_baud).toLocaleString("en-US")} baud measured`;
+  return `<td class="meta" title="${title}">${text}</td>`;
+}
+
+function clearConsole() {
+  $("runs").innerHTML = '<tr class="empty"><td colspan="8">Cleared.</td></tr>';
+}
+
+// Character of a byte as a logic analyzer shows it (Latin-1): "SP" for space,
+// nothing for control codes.
+function byteChar(value) {
+  if (value === 0x20) return "SP";
+  const printable = (value > 0x20 && value < 0x7f) || (value > 0xa0 && value <= 0xff);
+  return printable ? escapeXml(String.fromCharCode(value)) : "";
+}
+
+// Table cell content: character in a fixed-width slot, then the hex value.
+function byteCell(value) {
+  return `<span class="char">${byteChar(value)}</span>${hex(value)}`;
+}
+
+// Percent with sign: two decimals, or as many as the value was set with, up to four.
+function percentDecimals(value) {
+  const text = String(value);
+  const point = text.indexOf(".");
+  const decimals = point < 0 ? 0 : text.length - point - 1;
+  return Math.min(4, Math.max(2, decimals));
+}
+
+function formatPercent(value, decimals) {
+  const rounded = Number(value.toFixed(decimals)) || 0;   // no "-0.00"
+  return `${rounded > 0 ? "+" : ""}${rounded.toFixed(decimals)} %`;
+}
+
+function hex(value) {
+  return "0x" + value.toString(16).toUpperCase().padStart(2, "0");
+}
+
+// Tinted band behind every second frame of a trace, solid line at each frame start.
+function frameBands(frames, x, row) {
+  const [top, bottom] = row.band;
+  const shapes = [];
+  frames.forEach((frame, index) => {
+    const x0 = x(frame.start_s), x1 = x(frame.end_s);
+    if (index % 2 === 1) {
+      shapes.push(`<rect class="frame-band" x="${x0.toFixed(1)}" y="${top}" ` +
+                  `width="${(x1 - x0).toFixed(1)}" height="${bottom - top}"/>`);
+    }
+    shapes.push(line(x0, top, x0, bottom, "frame-start"));
+  });
+  return shapes;
+}
+
+// --- byte lane: one hexagon per frame, like the decode bus of an oscilloscope ---
+
+const BYTE_HEIGHT = 22;
+
+function frameStyle(frame) {
+  if (!frame.correct) return "byte-bad";
+  return frame.noise ? "byte-noise" : "byte-ok";
+}
+
+function byteLane(frames, x, centerY) {
+  const shapes = [];
+  for (const frame of frames) {
+    const x0 = x(frame.start_s), x1 = x(frame.end_s);
+    const width = x1 - x0;
+    if (width < 4) continue;
+    const tip = Math.min(7, width / 4);
+    const top = centerY - BYTE_HEIGHT / 2, bottom = centerY + BYTE_HEIGHT / 2;
+    shapes.push(`<path class="byte ${frame.style}" d="M${x0.toFixed(1)} ${centerY} ` +
+                `L${(x0 + tip).toFixed(1)} ${top} L${(x1 - tip).toFixed(1)} ${top} L${x1.toFixed(1)} ${centerY} ` +
+                `L${(x1 - tip).toFixed(1)} ${bottom} L${(x0 + tip).toFixed(1)} ${bottom} Z"/>`);
+    const label = byteLabel(frame, width - 2 * tip);
+    if (label) {
+      shapes.push(`<text class="byte-text ${frame.style}" x="${((x0 + x1) / 2).toFixed(1)}" y="${centerY}">${label}</text>`);
+    }
+  }
+  return shapes;
+}
+
+// As much text as fits: "T 0x54 · FE", then "0x54", then "54", then nothing.
+function byteLabel(frame, room) {
+  const flags = [frame.framing_error && "FE", frame.parity_error && "PE", frame.noise && "NE"].filter(Boolean);
+  const value = frame.value;
+  const char = byteChar(value);
+  const candidates = [
+    [char, hex(value), flags.length ? "· " + flags.join(" ") : ""].filter(Boolean).join(" "),
+    [char, hex(value)].filter(Boolean).join(" "),
+    hex(value),
+    value.toString(16).toUpperCase().padStart(2, "0"),
+  ];
+  const charWidth = 7.3;
+  return candidates.find((text) => text.replace(/&\w+;/g, "x").length * charWidth <= room) ?? "";
+}
+
+function escapeXml(text) {
+  return text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+}
+
+function readingSummary(run) {
+  if (run.bits_read === 0) return "no start bit found";
+  if (run.bits_wrong === 0) return `all ${run.bits_read} bits read correctly`;
+  return `${run.bits_wrong} of ${run.bits_read} bits read wrong`;
+}
+
+// Receiver decisions: the samples it used as small dots on the received trace,
+// the decided value above them, green if it matches the reference, red if not,
+// and an amber ring when the samples of a bit disagreed.
+function readingMarks(readings, x, row) {
+  const marks = [];
+  const spacing = readings.length > 1 ? x(readings[1].time_s) - x(readings[0].time_s) : Infinity;
+  const showValues = spacing >= 10;
+  for (const reading of readings) {
+    reading.sample_times_s.forEach((time, i) => {
+      const level = reading.sample_levels[i];
+      marks.push(`<circle class="sample-dot" cx="${x(time).toFixed(1)}" cy="${level ? row.high : row.low}" r="2.2"/>`);
+    });
+    const cls = reading.correct ? "reading-ok" : "reading-bad";
+    const cx = x(reading.time_s).toFixed(1);
+    if (reading.noisy) {
+      marks.push(`<circle class="noisy-ring" cx="${cx}" cy="${row.high - 14}" r="7"/>`);
+    }
+    if (showValues) {
+      marks.push(`<text class="reading-label ${cls}" x="${cx}" y="${row.high - 10}">${reading.level}</text>`);
+    } else {
+      marks.push(`<circle class="${cls}" cx="${cx}" cy="${row.high - 14}" r="2.5"/>`);
+    }
+  }
+  return marks;
+}
+
+// A trace is a list of steps: [{ time, level }], each level holding until the next step.
+function bitsToSteps(bits) {
+  const steps = [];
+  for (const bit of bits) {
+    if (steps.length === 0 || steps.at(-1).level !== bit.level) {
+      steps.push({ time: bit.start_s, level: bit.level });
+    }
+  }
+  return steps;
+}
+
+function edgesToSteps(startLevel, edgeTimes) {
+  const steps = [{ time: 0, level: startLevel }];
+  let level = startLevel;
+  for (const time of edgeTimes) {
+    level = 1 - level;
+    steps.push({ time, level });
+  }
+  return steps;
+}
+
+function levelAt(steps, time) {
+  let level = steps[0].level;
+  for (const step of steps) {
+    if (step.time > time) break;
+    level = step.level;
+  }
+  return level;
+}
+
+function stepPath(steps, endTime, x, row, cssClass) {
+  const y = (level) => (level ? row.high : row.low);
+  let d = `M${x(steps[0].time).toFixed(1)} ${y(steps[0].level)}`;
+  for (const step of steps.slice(1)) {
+    d += ` H${x(step.time).toFixed(1)} V${y(step.level)}`;
+  }
+  d += ` H${x(endTime).toFixed(1)}`;
+  return `<path class="${cssClass}" d="${d}"/>`;
+}
+
+function bitLabels(bits, x, y) {
+  const labels = [];
+  for (const bit of bits) {
+    const width = x(bit.end_s) - x(bit.start_s);
+    const needed = bit.label.length > 1 ? 30 : 12;
+    if (bit.label && width >= needed) {
+      labels.push(`<text class="bit-label" x="${x((bit.start_s + bit.end_s) / 2).toFixed(1)}" y="${y}">${bit.label}</text>`);
+    }
+  }
+  return labels;
+}
+
+function rowTitle(title, row, note) {
+  const middle = (row.high + row.low) / 2;
+  return `<text class="row-title" x="0" y="${middle}">${title}</text>` +
+         `<text class="row-note" x="0" y="${middle + 15}">${note}</text>`;
+}
+
+function timeAxis(endTime, x) {
+  const step = niceStep(endTime / 8);
+  const parts = [line(SCOPE.left, SCOPE.axis, SCOPE.right, SCOPE.axis, "axis")];
+  for (let t = 0; t <= endTime + 1e-12; t += step) {
+    parts.push(line(x(t), SCOPE.axis, x(t), SCOPE.axis + 5, "axis"));
+    parts.push(`<text class="tick-label" x="${x(t).toFixed(1)}" y="${SCOPE.axis + 20}">${formatTime(t)}</text>`);
+  }
+  return parts;
+}
+
+function niceStep(rough) {
+  const power = 10 ** Math.floor(Math.log10(rough));
+  for (const factor of [1, 2, 5, 10]) {
+    if (factor * power >= rough) return factor * power;
+  }
+  return 10 * power;
+}
+
+function line(x1, y1, x2, y2, cssClass) {
+  return `<line class="${cssClass}" x1="${x1.toFixed(1)}" y1="${y1}" x2="${x2.toFixed(1)}" y2="${y2}"/>`;
+}
+
+// --- formatting and log -------------------------------------------------------
+
+function formatTime(seconds) {
+  if (seconds === 0) return "0";
+  if (seconds < 1e-6) return `${+(seconds * 1e9).toFixed(2)} ns`;
+  if (seconds < 1e-3) return `${+(seconds * 1e6).toFixed(2)} µs`;
+  return `${+(seconds * 1e3).toFixed(3)} ms`;
+}
+
+function formatRate(hz) {
+  if (hz >= 1e6) return `${+(hz / 1e6).toFixed(3)} MS/s`;
+  if (hz >= 1e3) return `${+(hz / 1e3).toFixed(3)} kS/s`;
+  return `${hz.toFixed(0)} S/s`;
+}
+
+function appendLog(transcript) {
+  if (!transcript.length) return;
+  const log = $("log");
+  log.querySelector(".empty")?.remove();
+  for (const { dir, text } of transcript) {
+    const row = document.createElement("div");
+    row.className = dir === "->" ? "to-pico" : "from-pico";
+    const shown = text.length > LOG_LINE_MAX ? text.slice(0, LOG_LINE_MAX) + " …" : text;
+    row.textContent = `${dir === "->" ? "→" : "←"} ${shown}`;
+    log.appendChild(row);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+
+function showError(message) {
+  $("error").textContent = message;
+}
+
+// --- wiring -----------------------------------------------------------------
+
+function setPayloadMode(mode) {
+  try {
+    const bytes = payloadBytes();
+    $("payload").value = mode === "hex"
+      ? bytes.map((b) => b.toString(16).toUpperCase().padStart(2, "0")).join(" ")
+      : String.fromCharCode(...bytes);
+  } catch {
+    // Keep the text as it is if it cannot be converted.
+  }
+  state.payloadMode = mode;
+  $("mode-ascii").setAttribute("aria-pressed", String(mode === "ascii"));
+  $("mode-hex").setAttribute("aria-pressed", String(mode === "hex"));
+  onSettingsChanged();
+}
+
+// The deviation field takes "3.75" as well as "3,75".
+function deviationValue() {
+  const text = $("deviation").value.trim().replace(",", ".");
+  const value = Number(text);
+  if (text === "" || !Number.isFinite(value) || value < -50 || value > 100) {
+    throw new Error("Clock deviation: a number from −50 to 100, e.g. 3.75 or 3,75.");
+  }
+  return value;
+}
+
+// Slider and quick buttons write into the text field. Typing in the text field
+// only moves the slider, so the field is never rewritten while someone types.
+function setDeviation(value) {
+  $("deviation").value = value;
+  $("deviation-slider").value = String(value).replace(",", ".");   // the slider only understands a point
+  updateStepLabels();
+  onSettingsChanged();
+}
+
+// The arrows step in the finest digit that is typed in the field:
+//   "3" or "3.7" -> 0.1     "3.75" -> 0.01     "3.751" -> 0.001     "3.7512" -> 0.0001
+// Counted again on every step, so deleting a digit makes the step coarser again.
+// Shift steps ten times as far. The field keeps its separator, comma or point.
+const MAX_STEP_DECIMALS = 4;
+
+function typedDecimals() {
+  const match = $("deviation").value.trim().match(/[.,](\d*)$/);
+  return match ? match[1].length : 0;
+}
+
+function stepDecimals() {
+  return Math.min(MAX_STEP_DECIMALS, Math.max(1, typedDecimals()));
+}
+
+function stepDeviation(direction, coarse = false) {
+  const decimals = stepDecimals();
+  const step = 10 ** -decimals * (coarse ? 10 : 1);
+  let current = 0;
+  try {
+    current = deviationValue();
+  } catch {
+    // unreadable input: start from 0
+  }
+  const scale = 10 ** decimals;
+  const next = Math.min(100, Math.max(-50, Math.round((current + direction * step) * scale) / scale));
+  const usesComma = $("deviation").value.includes(",");
+  const text = next.toFixed(decimals);
+  setDeviation(usesComma ? text.replace(".", ",") : text);
+}
+
+function updateStepLabels() {
+  const step = (10 ** -stepDecimals()).toFixed(stepDecimals());
+  $("deviation-up").title = `+${step} % (Shift: ×10)`;
+  $("deviation-down").title = `−${step} % (Shift: ×10)`;
+  $("deviation-up").setAttribute("aria-label", `Increase by ${step} %`);
+  $("deviation-down").setAttribute("aria-label", `Decrease by ${step} %`);
+}
+
+function onDeviationKey(event) {
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  event.preventDefault();
+  stepDeviation(event.key === "ArrowUp" ? 1 : -1, event.shiftKey);
+}
+
+function onDeviationTyped() {
+  try {
+    $("deviation-slider").value = deviationValue();
+  } catch {
+    // incomplete input such as "3," or "-": wait for more
+  }
+  onSettingsChanged();
+}
+
+for (const id of ["baud", "data-bits", "parity", "stop-bits", "payload", "divider", "oversampling"]) {
+  $(id).addEventListener("input", onSettingsChanged);
+}
+$("deviation-slider").addEventListener("input", (e) => setDeviation(e.target.value));
+$("deviation").addEventListener("input", onDeviationTyped);
+$("deviation").addEventListener("keydown", onDeviationKey);
+$("deviation-up").addEventListener("click", (e) => stepDeviation(1, e.shiftKey));
+$("deviation-down").addEventListener("click", (e) => stepDeviation(-1, e.shiftKey));
+$("deviation").addEventListener("input", updateStepLabels);
+updateStepLabels();
+for (const button of document.querySelectorAll("[data-deviation]")) {
+  button.addEventListener("click", () => setDeviation(button.dataset.deviation));
+}
+for (const button of document.querySelectorAll("[data-divider]")) {
+  button.addEventListener("click", () => { $("divider").value = button.dataset.divider; onSettingsChanged(); });
+}
+$("mode-ascii").addEventListener("click", () => setPayloadMode("ascii"));
+$("mode-hex").addEventListener("click", () => setPayloadMode("hex"));
+$("refresh-ports").addEventListener("click", refreshPorts);
+$("connect").addEventListener("click", toggleConnection);
+$("run").addEventListener("click", run);
+$("console-clear").addEventListener("click", clearConsole);
+
+new ResizeObserver(drawScope).observe($("scope"));
+
+loadStatus().then(refreshPorts).then(updatePreview);
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+# Host side (PC), Python 3.11 or newer.
+pyserial>=3.5
+mpremote>=1.22
+fastapi>=0.110
+uvicorn[standard]>=0.29

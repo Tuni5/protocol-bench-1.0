@@ -1,0 +1,7 @@
+{
+  "micropico.syncFolder": "firmware/pico",
+  "micropico.openOnStart": false,
+  "python.analysis.extraPaths": ["host"],
+  "files.exclude": { "**/__pycache__": true },
+  "editor.rulers": [100]
+}
