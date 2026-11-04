@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 428" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12">
+  <rect width="720" height="428" rx="10" fill="#ffffff"/>
+  <g id="panel8">
+    <text x="30" y="38" font-weight="600" font-size="14" fill="#1a2027">8× oversampling</text>
+    <text x="190" y="38" fill="#5b6672">majority of samples 3, 4, 5 (STM32: 4, 5, 6)</text>
+    <text x="270" y="62" text-anchor="middle" fill="#5b6672">start bit</text>
+    <text x="490" y="62" text-anchor="middle" fill="#5b6672">data bit</text>
+    <path d="M160 70 V146 M380 70 V146 M600 70 V146" stroke="#c3cad2" stroke-dasharray="3 4"/>
+    <path d="M60 76 H160 V126 H380 V76 H680" fill="none" stroke="#7a3db8" stroke-width="2.2"/>
+    <path d="M160 136V144 M187.5 136V144 M215 136V144 M325 136V144 M352.5 136V144 M380 136V144 M407.5 136V144 M435 136V144 M545 136V144 M572.5 136V144 M600 136V144" stroke="#8c96a3"/>
+    <path d="M242.5 134V146 M270 134V146 M297.5 134V146 M462.5 134V146 M490 134V146 M517.5 134V146" stroke="#2f9e44" stroke-width="2"/>
+    <circle cx="242.5" cy="126" r="4" fill="#2f9e44"/><circle cx="270" cy="126" r="4" fill="#2f9e44"/><circle cx="297.5" cy="126" r="4" fill="#2f9e44"/>
+    <circle cx="462.5" cy="76" r="4" fill="#2f9e44"/><circle cx="490" cy="76" r="4" fill="#2f9e44"/><circle cx="517.5" cy="76" r="4" fill="#2f9e44"/>
+    <g fill="#5b6672" font-size="11" text-anchor="middle">
+      <text x="160" y="160">0</text><text x="242.5" y="160">3</text><text x="270" y="160">4</text><text x="297.5" y="160">5</text>
+      <text x="380" y="160">0</text><text x="462.5" y="160">3</text><text x="490" y="160">4</text><text x="517.5" y="160">5</text>
+    </g>
+    <path d="M242.5 166V172H297.5V166 M462.5 166V172H517.5V166" fill="none" stroke="#2f9e44"/>
+    <text x="270" y="188" text-anchor="middle" fill="#1e6b30">window 1/4 bit</text>
+    <text x="490" y="188" text-anchor="middle" fill="#1e6b30">3× high → 1</text>
+  </g>
+  <g transform="translate(0,195)">
+    <text x="30" y="38" font-weight="600" font-size="14" fill="#1a2027">16× oversampling</text>
+    <text x="190" y="38" fill="#5b6672">majority of samples 7, 8, 9 (STM32: 8, 9, 10, ONEBIT = 0)</text>
+    <text x="270" y="62" text-anchor="middle" fill="#5b6672">start bit</text>
+    <text x="490" y="62" text-anchor="middle" fill="#5b6672">data bit</text>
+    <path d="M160 70 V146 M380 70 V146 M600 70 V146" stroke="#c3cad2" stroke-dasharray="3 4"/>
+    <path d="M60 76 H160 V126 H380 V76 H680" fill="none" stroke="#7a3db8" stroke-width="2.2"/>
+    <path d="M160 136V144 M173.75 136V144 M187.5 136V144 M201.25 136V144 M215 136V144 M228.75 136V144 M242.5 136V144 M297.5 136V144 M311.25 136V144 M325 136V144 M338.75 136V144 M352.5 136V144 M366.25 136V144 M380 136V144 M393.75 136V144 M407.5 136V144 M421.25 136V144 M435 136V144 M448.75 136V144 M462.5 136V144 M517.5 136V144 M531.25 136V144 M545 136V144 M558.75 136V144 M572.5 136V144 M586.25 136V144 M600 136V144" stroke="#8c96a3"/>
+    <path d="M256.25 134V146 M270 134V146 M283.75 134V146 M476.25 134V146 M490 134V146 M503.75 134V146" stroke="#2f9e44" stroke-width="2"/>
+    <circle cx="256.25" cy="126" r="4" fill="#2f9e44"/><circle cx="270" cy="126" r="4" fill="#2f9e44"/><circle cx="283.75" cy="126" r="4" fill="#2f9e44"/>
+    <circle cx="476.25" cy="76" r="4" fill="#2f9e44"/><circle cx="490" cy="76" r="4" fill="#2f9e44"/><circle cx="503.75" cy="76" r="4" fill="#2f9e44"/>
+    <g fill="#5b6672" font-size="11" text-anchor="middle">
+      <text x="160" y="160">0</text><text x="256.25" y="160">7</text><text x="270" y="160">8</text><text x="283.75" y="160">9</text>
+      <text x="380" y="160">0</text><text x="476.25" y="160">7</text><text x="490" y="160">8</text><text x="503.75" y="160">9</text>
+    </g>
+    <path d="M256.25 166V172H283.75V166 M476.25 166V172H503.75V166" fill="none" stroke="#2f9e44"/>
+    <text x="270" y="188" text-anchor="middle" fill="#1e6b30">window 1/8 bit</text>
+    <text x="490" y="188" text-anchor="middle" fill="#1e6b30">3× high → 1</text>
+  </g>
+  <text x="360" y="396" text-anchor="middle" fill="#5b6672">The middle sample sits exactly in the bit middle, measured from the falling edge of the start bit.</text>
+  <text x="360" y="412" text-anchor="middle" fill="#5b6672">Samples that disagree raise the noise flag (NE), even if the decided value is right.</text>
+</svg>
