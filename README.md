@@ -16,6 +16,12 @@ First bench: **UART with a deviating transmitter clock**, the classic bring-up b
 | Samples per bit at 115 200 baud | 1085 | 1302 |
 | Protocol code in the firmware | none | none |
 
+The automotive industry takes this kind of test seriously: the LIN conformance test
+specification ISO 17987-6 has dedicated test cases for *bit rate tolerance* and the
+*sample point* of a node. LIN frames are UART bytes, so protocol-bench measures the same
+effects for plain UART, with a breadboard and a $5 board instead of a conformance test system.
+It is not a certified test system.
+
 ---
 
 ## How it works
@@ -162,4 +168,6 @@ docs/images/        pictures in this README
 
 - More UART faults: polarity, parity and data-bit mismatch, glitches, short stop bits, power-up break
 - Automated sweeps with N repetitions and a report
+- LIN as a host module (break, sync, protected ID, checksum) with bit rate tolerance and
+  sample point tests in the style of ISO 17987-6
 - I²C and SPI as host modules, on the same firmware
