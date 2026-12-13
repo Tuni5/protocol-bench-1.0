@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 428" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12">
-  <rect width="720" height="428" rx="10" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 446" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12">
+  <rect width="720" height="446" rx="10" fill="#ffffff"/>
   <g id="panel8">
     <text x="30" y="38" font-weight="600" font-size="14" fill="#1a2027">8× oversampling</text>
     <text x="190" y="38" fill="#5b6672">majority of samples 3, 4, 5 (STM32: 4, 5, 6)</text>
@@ -38,6 +38,6 @@
     <text x="270" y="188" text-anchor="middle" fill="#1e6b30">window 1/8 bit</text>
     <text x="490" y="188" text-anchor="middle" fill="#1e6b30">3× high → 1</text>
   </g>
-  <text x="360" y="396" text-anchor="middle" fill="#5b6672">The middle sample sits exactly in the bit middle, measured from the falling edge of the start bit.</text>
-  <text x="360" y="412" text-anchor="middle" fill="#5b6672">Samples that disagree raise the noise flag (NE), even if the decided value is right.</text>
+  <text x="360" y="414" text-anchor="middle" fill="#5b6672">The middle sample sits exactly in the bit middle, measured from the falling edge of the start bit.</text>
+  <text x="360" y="430" text-anchor="middle" fill="#5b6672">Samples that disagree raise the noise flag (NE), even if the decided value is right.</text>
 </svg>

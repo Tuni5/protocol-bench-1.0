@@ -7,8 +7,10 @@ models the receiver, and shows every bit decision in the browser.
 
 ![protocol-bench GUI](docs/images/app.png)
 
-First bench: **UART with a deviating transmitter clock**, the classic bring-up bug
-(wrong baud divider, RC oscillator instead of a crystal, temperature drift).
+First bench: **UART**. Faults can be combined freely: deviating transmitter clock, glitch,
+different frame format on the transmitter, short stop bits, gaps between frames, inverted
+polarity, a low line at power-up and reproducible edge jitter. The receiver model optionally
+validates the start bit like an STM32 (samples 3, 5, 7 and 8, 9, 10).
 
 | | RP2040 | RP2350 |
 |---|---|---|
@@ -93,6 +95,15 @@ Findings from the hardware runs:
   with the crystal tolerance between the two devices (30 to 40 ppm). The bench cannot see its own
   crystal error, because TX and RX share one clock.
 
+## Sweep
+
+The *Sweep* view runs the payload over a range of clock deviations, with the settings and
+faults of the bench, `N` times per step. Every capture is read by all receiver models at once
+(1×, 8×, 16×, 16× with start-bit check), so their differences show on exactly the same signal.
+The result: the limits as numbers, a chart of correct and noise-free bytes, a table of the
+steps where something changes, and an export as JSONL (one line per capture) or as a
+self-contained HTML report.
+
 ## Resolution and limits
 
 - The RX sampler takes one sample per system clock (divider 1). Integer dividers only, a
@@ -157,8 +168,10 @@ firmware/pico/      MicroPython on the Pico
   main.py           serial command loop
 host/               Python on the PC
   waveform.py       protocol-independent bits, quantization to clock cycles, word format
-  protocols/uart.py UART frames, clock fault, receiver model, baud measurement
+  protocols/uart.py UART frames, fault builder, receiver model, baud measurement
   pico.py           serial link to the Pico
+  sweep.py          sweep over the clock deviation, background job
+  report.py         HTML report of a sweep
   server.py         HTTP API, serves the GUI
 ui/index.html       GUI, draws what the server returns
 docs/images/        pictures in this README
@@ -166,8 +179,6 @@ docs/images/        pictures in this README
 
 ## Roadmap
 
-- More UART faults: polarity, parity and data-bit mismatch, glitches, short stop bits, power-up break
-- Automated sweeps with N repetitions and a report
 - LIN as a host module (break, sync, protected ID, checksum) with bit rate tolerance and
   sample point tests in the style of ISO 17987-6
 - I²C and SPI as host modules, on the same firmware

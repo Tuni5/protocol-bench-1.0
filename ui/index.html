@@ -128,6 +128,44 @@
   .console-card h2 { display: flex; align-items: center; justify-content: space-between; }
   .console-card h2 .btn { height: 26px; padding: 0 10px; font-size: 12px; font-weight: 400; }
   .console { flex: 1; min-height: 0; overflow: auto; background: var(--panel-2); }
+  .sweep-only { display: none; }
+  body.mode-sweep .sweep-only { display: block; }
+  body.mode-sweep .bench-only { display: none; }
+  body.mode-sweep .layout { grid-template-columns: minmax(0, 1fr); }
+  header .segmented { margin-left: 18px; }
+  .sweep-setup { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px; }
+  .sweep-setup .spacer { flex: 1; }
+  .sweep-progress { height: 6px; margin: 0 14px; border-radius: 3px; background: var(--rule); overflow: hidden; }
+  #sweep-bar { height: 100%; width: 0; background: var(--sent); transition: width .2s; }
+  .sweep-state { padding: 8px 14px 0; }
+  #sweep-error { display: block; padding: 4px 14px 0; }
+  .sweep-limits { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; padding: 14px; }
+  .limit { border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px; }
+  .limit small { display: block; font-size: 12px; color: var(--muted); }
+  .limit b { display: block; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 16px;
+             margin: 2px 0; white-space: nowrap; }
+  .sweep-chart { padding: 0 14px; }
+  .sweep-chart svg { display: block; }
+  .sweep-legend { padding: 6px 14px 0; }
+  .sweep-legend i.swatch { height: 0; border-top: 3px solid; }
+  .sweep-legend i.swatch.dashed { border-top-style: dashed; }
+  .sweep-legend i.swatch.dotted { border-top-style: dotted; }
+  .sweep-table-wrap { overflow-x: auto; padding: 10px 14px 0; }
+  a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+  .faults { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 10px; padding: 14px; }
+  .fault { border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .fault:has(.fault-toggle:checked) { border-color: var(--sent); background: var(--accent-bg); }
+  .fault:not(:has(.fault-toggle:checked)) .fault-body { opacity: .45; }
+  .fault-head { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+  .fault-head input { width: 18px; height: 18px; margin-top: 1px; accent-color: var(--sent); }
+  .fault-head b { display: block; font-size: 13.5px; }
+  .fault-head small { display: block; font-size: 12px; color: var(--muted); }
+  .fault-body { display: flex; flex-direction: column; gap: 8px; }
+  .mini { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+  .mini input[type=number] { width: 76px; height: 30px; }
+  .check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+  .check input { width: 16px; height: 16px; accent-color: var(--sent); }
+  .card > h2 .hint { font-weight: 400; margin-left: 8px; }
   .runs { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
   .runs th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 600;
              padding: 7px 8px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
@@ -136,9 +174,11 @@
   .runs td.value { font-family: ui-monospace, Consolas, monospace; }
   .runs td.meta { color: var(--muted); }
   .runs td.sent { color: var(--sent); }
+  .runs td.faults-cell { white-space: normal; min-width: 90px; max-width: 160px; font-size: 12px; }
   .runs .char { display: inline-block; width: 2.6ch; opacity: .8; }
   .runs td.ok { color: var(--ok); }
   .runs td.bad, .runs td.error { color: var(--bad); }
+  .runs td.warn { color: #c98a00; }
   .runs .empty td { color: var(--muted); border: 0; padding-top: 12px; }
 
   .log { height: 220px; overflow: auto; padding: 8px 14px; background: var(--panel-2);
@@ -152,7 +192,11 @@
 <body>
 
 <header>
-  <h1>protocol-bench <span>UART · clock deviation</span></h1>
+  <h1>protocol-bench <span>UART</span></h1>
+  <div class="segmented" role="group" aria-label="View">
+    <button id="view-bench" aria-pressed="true">Bench</button>
+    <button id="view-sweep" aria-pressed="false">Sweep</button>
+  </div>
   <div class="connection">
     <select id="port" aria-label="Serial port"></select>
     <button class="btn" id="refresh-ports">Refresh</button>
@@ -202,7 +246,39 @@
       </div>
 
       <div class="field">
-        <label for="deviation-slider">Transmitter clock deviation</label>
+        <label for="oversampling">Receiver</label>
+        <select id="oversampling">
+          <option value="16" selected>16× oversampling, majority of 3</option>
+          <option value="8">8× oversampling, majority of 3</option>
+          <option value="1">Single sample in the bit middle</option>
+        </select>
+        <label class="check"><input type="checkbox" id="start-check"> STM32 start-bit check (16× only)</label>
+        <div class="hint">Three samples centered on the bit middle, one sample step apart, decided by majority. 16× matches the STM32 USART with ONEBIT = 0. The start-bit check validates samples 3, 5, 7 and 8, 9, 10 of the start bit as in the reference manual.</div>
+      </div>
+
+      <div class="field">
+        <label for="divider">RX sample divider</label>
+        <div class="row chips">
+          <input type="number" id="divider" min="1" max="65535" step="1" value="1">
+          <button data-divider="1">1</button><button data-divider="4">4</button>
+          <button data-divider="16">16</button><button data-divider="64">64</button>
+        </div>
+        <div class="hint" id="capture-info"></div>
+      </div>
+    </div>
+    <div class="actions bench-only">
+      <button class="btn primary" id="run">Run</button>
+      <span class="error" id="error" role="alert"></span>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Faults" id="faults">
+    <h2>Faults <span class="hint">combine freely; the reference stays clean</span></h2>
+    <div class="faults">
+      <div class="fault">
+        <label class="fault-head"><input type="checkbox" class="fault-toggle" id="f-clock" checked>
+          <span><b>Clock deviation</b><small>transmitter baud error</small></span></label>
+        <div class="fault-body">
         <div class="row">
           <input type="range" id="deviation-slider" min="-50" max="100" step="0.01" value="0">
           <span class="spin">
@@ -220,35 +296,114 @@
           <button data-deviation="2">+2 %</button><button data-deviation="5">+5 %</button>
         </div>
         <div class="hint" id="deviation-info"></div>
-      </div>
 
-      <div class="field">
-        <label for="oversampling">Receiver</label>
-        <select id="oversampling">
-          <option value="16" selected>16× oversampling, majority of 3</option>
-          <option value="8">8× oversampling, majority of 3</option>
-          <option value="1">Single sample in the bit middle</option>
-        </select>
-        <div class="hint">Three samples centered on the bit middle, one sample step apart, decided by majority. 16× matches the STM32 USART with ONEBIT = 0.</div>
-      </div>
-
-      <div class="field">
-        <label for="divider">RX sample divider</label>
-        <div class="row chips">
-          <input type="number" id="divider" min="1" max="65535" step="1" value="1">
-          <button data-divider="1">1</button><button data-divider="4">4</button>
-          <button data-divider="16">16</button><button data-divider="64">64</button>
         </div>
-        <div class="hint" id="capture-info"></div>
       </div>
-    </div>
-    <div class="actions">
-      <button class="btn primary" id="run">Run</button>
-      <span class="error" id="error" role="alert"></span>
+
+      <div class="fault">
+        <label class="fault-head"><input type="checkbox" class="fault-toggle" id="f-glitch">
+          <span><b>Glitch</b><small>line inverted for a moment</small></span></label>
+        <div class="fault-body">
+          <div class="row">
+            <label class="mini">Byte <input type="number" id="f-glitch-byte" min="1" value="1"></label>
+            <label class="mini">Bit <select id="f-glitch-bit"><option>S</option><option>0</option><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>P</option><option>Stop</option></select></label>
+          </div>
+          <div class="row">
+            <label class="mini">Width <input type="number" id="f-glitch-width" min="0.01" max="2" step="0.01" value="0.10"> bit</label>
+            <label class="mini">Offset <input type="number" id="f-glitch-offset" min="-1" max="1" step="0.01" value="0"> bit</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="fault">
+        <label class="fault-head"><input type="checkbox" class="fault-toggle" id="f-format">
+          <span><b>Frame format</b><small>transmitter differs from receiver</small></span></label>
+        <div class="fault-body">
+          <div class="row">
+            <select id="f-format-db" aria-label="Transmitter data bits"><option>5</option><option>6</option><option selected>7</option><option>8</option><option>9</option></select>
+            <select id="f-format-par" aria-label="Transmitter parity"><option value="N">N</option><option value="E" selected>E</option><option value="O">O</option></select>
+            <select id="f-format-sb" aria-label="Transmitter stop bits"><option value="1" selected>1</option><option value="1.5">1.5</option><option value="2">2</option></select>
+          </div>
+          <div class="hint" id="f-format-hint"></div>
+        </div>
+      </div>
+
+      <div class="fault">
+        <label class="fault-head"><input type="checkbox" class="fault-toggle" id="f-stop">
+          <span><b>Stop bit length</b><small>matters for back-to-back bytes</small></span></label>
+        <div class="fault-body">
+          <div class="row"><input type="range" id="f-stop-len" min="0" max="100" step="1" value="30"><span class="mono" id="f-stop-len-value">30 %</span></div>
+        </div>
+      </div>
+
+      <div class="fault">
+        <label class="fault-head"><input type="checkbox" class="fault-toggle" id="f-gap">
+          <span><b>Inter-byte gap</b><small>idle between frames</small></span></label>
+        <div class="fault-body">
+          <div class="row"><label class="mini">Gap <input type="number" id="f-gap-bits" min="0" max="20" step="0.1" value="1"> bit</label></div>
+        </div>
+      </div>
+
+      <div class="fault">
+        <label class="fault-head"><input type="checkbox" class="fault-toggle" id="f-inv">
+          <span><b>Polarity inverted</b><small>RS-232 levels on a TTL input</small></span></label>
+        <div class="fault-body">
+          <div class="hint">Every level flipped, the line idles low.</div>
+        </div>
+      </div>
+
+      <div class="fault">
+        <label class="fault-head"><input type="checkbox" class="fault-toggle" id="f-power">
+          <span><b>Power-up low</b><small>TX low before the UART starts</small></span></label>
+        <div class="fault-body">
+          <div class="row"><label class="mini">Low for <input type="number" id="f-power-bits" min="0" max="50" step="0.5" value="10"> bit</label></div>
+        </div>
+      </div>
+
+      <div class="fault">
+        <label class="fault-head"><input type="checkbox" class="fault-toggle" id="f-jitter">
+          <span><b>Edge jitter</b><small>software UART, reproducible</small></span></label>
+        <div class="fault-body">
+          <div class="row">
+            <label class="mini">± <input type="number" id="f-jitter-pct" min="0" max="30" step="1" value="10"> % of a bit</label>
+            <label class="mini">Seed <input type="number" id="f-jitter-seed" min="0" step="1" value="1"></label>
+          </div>
+        </div>
+      </div>
+
     </div>
   </section>
 
-  <section class="card" aria-label="Waveforms">
+  <section class="card sweep-only" aria-label="Sweep" id="sweep">
+    <h2>Sweep <span class="hint">over the clock deviation, with the settings and faults above · every capture is read by all receivers</span></h2>
+    <div class="sweep-setup">
+      <label class="mini">From <input type="number" id="sweep-from" step="0.01" value="-7"> %</label>
+      <label class="mini">To <input type="number" id="sweep-to" step="0.01" value="7"> %</label>
+      <label class="mini">Step <input type="number" id="sweep-step" min="0.0001" step="0.01" value="0.05"> %</label>
+      <label class="mini">Repeats <input type="number" id="sweep-repeats" min="1" max="50" step="1" value="3"></label>
+      <span class="hint" id="sweep-plan"></span>
+      <span class="spacer"></span>
+      <button class="btn primary" id="sweep-start">Start sweep</button>
+      <button class="btn" id="sweep-stop" disabled>Stop</button>
+    </div>
+    <div class="sweep-progress" aria-hidden="true"><div id="sweep-bar"></div></div>
+    <div class="hint sweep-state" id="sweep-state" role="status">No sweep yet.</div>
+    <span class="error" id="sweep-error" role="alert"></span>
+    <div class="sweep-limits" id="sweep-limits"></div>
+    <div class="sweep-chart" id="sweep-chart"></div>
+    <div class="legend sweep-legend">
+      <span><i class="swatch" style="border-color:var(--sent)"></i>bytes correct (all receivers)</span>
+      <span><i class="swatch dashed" style="border-color:#c98a00"></i>correct without noise, 16×</span>
+      <span><i class="swatch dotted" style="border-color:#e8590c"></i>correct without noise, 8×</span>
+    </div>
+    <div class="sweep-table-wrap"><table class="runs" id="sweep-table"></table></div>
+    <div class="actions">
+      <a class="btn" id="sweep-jsonl" href="/api/sweep/results.jsonl" download>Results as JSONL</a>
+      <a class="btn" id="sweep-report" href="/api/sweep/report.html" download>HTML report</a>
+    </div>
+  </section>
+
+  <section class="card bench-only" aria-label="Waveforms">
     <h2>Waveforms</h2>
     <div class="scope">
       <svg id="scope" role="img" aria-label="Reference, sent and received waveform"></svg>
@@ -265,19 +420,19 @@
   </section>
 
 
-  <section class="card" aria-label="Serial log">
+  <section class="card bench-only" aria-label="Serial log">
     <h2>Serial log</h2>
     <div class="log" id="log"><span class="empty">Commands to the Pico and its answers appear here.</span></div>
   </section>
 </main>
 
-<aside class="runs-panel">
+<aside class="runs-panel bench-only">
   <section class="card console-card" aria-label="Runs">
     <h2>Runs <button class="btn" id="console-clear">Clear</button></h2>
     <div class="console">
       <table class="runs">
-        <thead><tr><th>#</th><th>Clock</th><th title="Transmitter baud rate measured from the recorded edges">Measured</th><th>RX</th><th>Should</th><th>Sent</th><th>Received</th><th>Error</th></tr></thead>
-        <tbody id="runs"><tr class="empty"><td colspan="8">Each run adds one row per byte.</td></tr></tbody>
+        <thead><tr><th>#</th><th>Clock</th><th title="Transmitter baud rate measured from the recorded edges">Measured</th><th>RX</th><th>Faults</th><th>Should</th><th>Sent</th><th>Received</th><th>Error</th></tr></thead>
+        <tbody id="runs"><tr class="empty"><td colspan="9">Each run adds one row per byte.</td></tr></tbody>
       </table>
     </div>
   </section>
@@ -357,9 +512,32 @@ function readSettings() {
     parity: $("parity").value,
     stop_bits: Number($("stop-bits").value),
     payload_hex: bytes.map((b) => b.toString(16).padStart(2, "0")).join(""),
-    clock_deviation_pct: deviationValue(),
+    clock_deviation_pct: $("f-clock").checked ? deviationValue() : 0,
     divider: Number($("divider").value),
     oversampling: Number($("oversampling").value),
+    start_check: $("start-check").checked && $("oversampling").value === "16",
+    faults: readFaults(),
+  };
+}
+
+// Faults beyond the clock deviation; a fault that is switched off is simply left out.
+function readFaults() {
+  const on = (id) => $(id).checked;
+  const num = (id) => Number($(id).value);
+  return {
+    tx_format: on("f-format")
+      ? { data_bits: num("f-format-db"), parity: $("f-format-par").value, stop_bits: num("f-format-sb") }
+      : null,
+    stop_length_pct: on("f-stop") ? num("f-stop-len") : 100,
+    gap_bits: on("f-gap") ? num("f-gap-bits") : 0,
+    inverted: on("f-inv"),
+    powerup_low_bits: on("f-power") ? num("f-power-bits") : 0,
+    glitch: on("f-glitch")
+      ? { byte: num("f-glitch-byte"), bit: $("f-glitch-bit").value,
+          width_bits: num("f-glitch-width"), offset_bits: num("f-glitch-offset") }
+      : null,
+    jitter_pct: on("f-jitter") ? num("f-jitter-pct") : 0,
+    jitter_seed: num("f-jitter-seed") || 0,
   };
 }
 
@@ -554,7 +732,10 @@ function drawScope() {
   parts.push(...byteLane(preview.reference_frames.map((f) => ({ ...f, style: "byte-ref" })), x, ref.bytes));
 
   const deviation = preview.clock_deviation_pct;
-  parts.push(rowTitle("sent", SCOPE.rows.sent, `clock ${formatPercent(deviation, percentDecimals(deviation))}`));
+  const clip = (text) => (text.length > 24 ? text.slice(0, 23) + "…" : text);
+  const sentNotes = [deviation ? `clock ${formatPercent(deviation, percentDecimals(deviation))}` : "",
+                     preview.faults_summary].filter(Boolean).map(clip);
+  parts.push(rowTitle("sent", SCOPE.rows.sent, sentNotes.length ? sentNotes : ["no faults"]));
   parts.push(stepPath(bitsToSteps(preview.sent), endTime, x, SCOPE.rows.sent, "trace-sent"));
   parts.push(...byteLane(preview.sent_frames.map((f) => ({ ...f, style: "byte-sent" })),
                          x, SCOPE.rows.sent.bytes));
@@ -611,7 +792,8 @@ function appendRunToConsole(result) {
       `<td class="meta">${index === 0 ? runNumber : ""}</td>` +
       `<td class="meta">${index === 0 ? clock : ""}</td>` +
       (index === 0 ? measuredCell(result, decimals) : `<td></td>`) +
-      `<td class="meta">${index === 0 ? `${result.oversampling}×` : ""}</td>` +
+      `<td class="meta">${index === 0 ? `${result.oversampling}×${result.start_check ? "+S" : ""}` : ""}</td>` +
+      `<td class="meta faults-cell">${index === 0 ? escapeXml(result.faults_summary || "–") : ""}</td>` +
       `<td class="value">${byteCell(value)}</td>` +
       `<td class="value sent">${byteCell(value)}</td>` +
       `<td class="value ${valueWrong ? "bad" : "ok"}">${frame ? byteCell(frame.value) : "–"}</td>` +
@@ -632,7 +814,7 @@ function measuredCell(result, decimals) {
 }
 
 function clearConsole() {
-  $("runs").innerHTML = '<tr class="empty"><td colspan="8">Cleared.</td></tr>';
+  $("runs").innerHTML = '<tr class="empty"><td colspan="9">Cleared.</td></tr>';
 }
 
 // Character of a byte as a logic analyzer shows it (Latin-1): "SP" for space,
@@ -811,10 +993,12 @@ function bitLabels(bits, x, y) {
   return labels;
 }
 
-function rowTitle(title, row, note) {
+// Title of a trace plus one or more short note lines under it.
+function rowTitle(title, row, notes) {
   const middle = (row.high + row.low) / 2;
+  const lines = (Array.isArray(notes) ? notes : [notes]).filter(Boolean);
   return `<text class="row-title" x="0" y="${middle}">${title}</text>` +
-         `<text class="row-note" x="0" y="${middle + 15}">${note}</text>`;
+         lines.map((note, i) => `<text class="row-note" x="0" y="${middle + 15 + 14 * i}">${escapeXml(note)}</text>`).join("");
 }
 
 function timeAxis(endTime, x) {
@@ -983,7 +1167,230 @@ $("mode-hex").addEventListener("click", () => setPayloadMode("hex"));
 $("refresh-ports").addEventListener("click", refreshPorts);
 $("connect").addEventListener("click", toggleConnection);
 $("run").addEventListener("click", run);
+
+// --- sweep view ---------------------------------------------------------------
+// The server runs the sweep and computes every number; this part only shows it.
+
+const SWEEP_POLL_MS = 400;
+const SWEEP_LINES = [
+  { receiver: "1x", key: "correct", color: "var(--sent)", dash: "" },
+  { receiver: "16x", key: "quiet", color: "#c98a00", dash: "6 4" },
+  { receiver: "8x", key: "quiet", color: "#e8590c", dash: "2 4" },
+];
+const RECEIVER_NAMES = { "1x": "1×", "8x": "8×", "16x": "16×", "16x+S": "16× + start check" };
+let sweepSteps = [];
+let sweepTimer = null;
+
+function setView(view) {
+  document.body.classList.toggle("mode-sweep", view === "sweep");
+  if (view === "sweep" && lastSweepChart) drawSweepChart(lastSweepChart.steps, lastSweepChart.range);
+  $("view-bench").setAttribute("aria-pressed", String(view === "bench"));
+  $("view-sweep").setAttribute("aria-pressed", String(view === "sweep"));
+  updateSweepPlan();
+}
+
+function updateSweepPlan() {
+  const from = Number($("sweep-from").value);
+  const to = Number($("sweep-to").value);
+  const step = Number($("sweep-step").value);
+  const repeats = Number($("sweep-repeats").value);
+  if (!(step > 0) || !(to >= from) || !(repeats >= 1)) {
+    $("sweep-plan").textContent = "";
+    return;
+  }
+  const steps = Math.floor((to - from) / step + 1e-9) + 1;
+  $("sweep-plan").textContent =
+    `${steps.toLocaleString("en-US")} steps × ${repeats} = ${(steps * repeats).toLocaleString("en-US")} runs`;
+}
+
+async function startSweep() {
+  $("sweep-error").textContent = "";
+  try {
+    const request = {
+      settings: readSettings(),
+      start_pct: Number($("sweep-from").value),
+      stop_pct: Number($("sweep-to").value),
+      step_pct: Number($("sweep-step").value),
+      repeats: Number($("sweep-repeats").value),
+    };
+    const status = await api("POST", "/api/sweep/start", request);
+    sweepSteps = [];
+    showSweep(status);
+    sweepTimer = setTimeout(pollSweep, SWEEP_POLL_MS);
+  } catch (error) {
+    $("sweep-error").textContent = error.message;
+  }
+}
+
+async function stopSweep() {
+  try {
+    await api("POST", "/api/sweep/stop");
+  } catch (error) {
+    $("sweep-error").textContent = error.message;
+  }
+}
+
+async function pollSweep() {
+  clearTimeout(sweepTimer);
+  let status;
+  try {
+    status = await api("GET", `/api/sweep/status?since=${sweepSteps.length}`);
+  } catch (error) {
+    $("sweep-error").textContent = error.message;
+    sweepTimer = setTimeout(pollSweep, SWEEP_POLL_MS * 5);
+    return;
+  }
+  if (status.state === "none") return;
+  showSweep(status);
+  if (status.state === "running") sweepTimer = setTimeout(pollSweep, SWEEP_POLL_MS);
+}
+
+function showSweep(status) {
+  if (status.since === sweepSteps.length) sweepSteps.push(...status.steps);
+  const running = status.state === "running";
+  $("sweep-start").disabled = running;
+  $("sweep-stop").disabled = !running;
+  $("run").disabled = running;
+  $("sweep-bar").style.width = `${(100 * status.done_runs) / status.total_runs}%`;
+  const runs = `${status.done_runs.toLocaleString("en-US")} of ${status.total_runs.toLocaleString("en-US")} runs`;
+  $("sweep-state").textContent = {
+    running: `Running · ${runs} · ${duration(status.elapsed_s)} elapsed` +
+             (status.eta_s != null ? ` · about ${duration(status.eta_s)} left` : ""),
+    done: `Done · ${runs} in ${duration(status.elapsed_s)}`,
+    stopped: `Stopped · ${runs} in ${duration(status.elapsed_s)}`,
+    error: `Stopped by an error · ${runs}`,
+  }[status.state] ?? status.state;
+  if (status.error) $("sweep-error").textContent = status.error;
+  showLimits(status.limits);
+  drawSweepChart(sweepSteps, status.range_pct);
+  showSweepTable(sweepSteps);
+}
+
+function duration(seconds) {
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes} min ${Math.round(seconds - minutes * 60)} s`;
+}
+
+function limitText(below, above) {
+  const one = (v) => (v == null ? "–" : formatPercent(v, percentDecimals(v)));
+  return `${one(below)} / ${one(above)}`;
+}
+
+function showLimits(limits) {
+  const tiles = [
+    ["Bytes wrong from", limits["1x"].wrong_below, limits["1x"].wrong_above, "first wrong byte, all receivers"],
+    ["16× noise from", limits["16x"].noise_below, limits["16x"].noise_above, "noise flag on a correct byte"],
+    ["8× noise from", limits["8x"].noise_below, limits["8x"].noise_above, "wider window, earlier warning"],
+    ["16× + start check", limits["16x+S"].wrong_below, limits["16x+S"].wrong_above, "first wrong byte"],
+  ];
+  $("sweep-limits").innerHTML = tiles.map(([title, below, above, note]) =>
+    `<div class="limit"><small>${title}</small><b>${limitText(below, above)}</b><small>${note}</small></div>`).join("");
+}
+
+function chartTicks(x0, x1) {
+  const span = x1 - x0;
+  const step = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50].find((s) => span / s <= 12) ?? 100;
+  const ticks = [];
+  for (let t = Math.ceil(x0 / step) * step; t <= x1 + 1e-9; t += step) ticks.push(Number(t.toFixed(6)));
+  return ticks;
+}
+
+// Drawn at the real pixel width of its box, so text and lines keep their size on wide screens.
+let lastSweepChart = null;
+
+function drawSweepChart(steps, range) {
+  lastSweepChart = { steps, range };
+  const W = Math.max(480, Math.round($("sweep-chart").clientWidth));
+  const [H, L, R, T, B] = [240, 46, 12, 10, 36];
+  const x0 = range[0];
+  const x1 = range[1] > range[0] ? range[1] : range[0] + 1;
+  const x = (d) => L + ((d - x0) / (x1 - x0)) * (W - L - R);
+  const y = (v) => T + (1 - v) * (H - T - B);
+  const muted = "fill:var(--muted)";
+  const parts = [`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Share of bytes over the clock deviation">`];
+  for (const v of [0, 0.25, 0.5, 0.75, 1]) {
+    parts.push(`<line x1="${L}" y1="${y(v)}" x2="${W - R}" y2="${y(v)}" style="stroke:var(--rule)"/>`);
+    parts.push(`<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" style="${muted}">${v * 100} %</text>`);
+  }
+  for (const tick of chartTicks(x0, x1)) {
+    parts.push(`<text x="${x(tick)}" y="${H - B + 18}" text-anchor="middle" font-size="11" style="${muted}">${tick > 0 ? "+" : ""}${tick}</text>`);
+  }
+  if (x0 < 0 && x1 > 0) {
+    parts.push(`<line x1="${x(0)}" y1="${T}" x2="${x(0)}" y2="${H - B}" style="stroke:var(--rule-2)" stroke-dasharray="3 4"/>`);
+  }
+  parts.push(`<text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle" font-size="11" style="${muted}">transmitter clock deviation [%]</text>`);
+  for (const line of SWEEP_LINES) {
+    if (!steps.length) break;
+    const points = steps.map((s) => `${x(s.deviation_pct).toFixed(1)},${y(s.receivers[line.receiver][line.key]).toFixed(1)}`);
+    parts.push(`<polyline points="${points.join(" ")}" fill="none" stroke-width="1.5" stroke-dasharray="${line.dash}" style="stroke:${line.color}"/>`);
+  }
+  parts.push("</svg>");
+  $("sweep-chart").innerHTML = parts.join("");
+}
+
+// Only the steps where a receiver's result changes, plus the first and the last one.
+function showSweepTable(steps) {
+  const key = (s) => JSON.stringify(Object.values(s.receivers).map((r) => [r.clean_runs, r.noisy_runs, r.framing_errors]));
+  const shown = steps.filter((s, i) => i === 0 || i === steps.length - 1 || key(s) !== key(steps[i - 1]));
+  if (!shown.length) {
+    $("sweep-table").innerHTML = "";
+    return;
+  }
+  const names = Object.keys(shown[0].receivers);
+  const head = `<thead><tr><th rowspan="2">Deviation</th><th rowspan="2">Measured</th>` +
+    names.map((n) => `<th colspan="3">${RECEIVER_NAMES[n] ?? n}</th>`).join("") + `</tr><tr>` +
+    names.map(() => `<th>clean</th><th>NE</th><th>FE</th>`).join("") + `</tr></thead>`;
+  const rows = shown.map((s) => {
+    const measured = s.measured_pct == null ? "–" : formatPercent(s.measured_pct, percentDecimals(s.deviation_pct));
+    const cells = names.map((n) => {
+      const r = s.receivers[n];
+      const clean = r.clean_runs === s.runs ? "ok" : r.clean_runs === 0 ? "bad" : "warn";
+      return `<td class="value ${clean}">${r.clean_runs}/${s.runs}</td>` +
+             `<td class="value ${r.noisy_runs ? "warn" : "meta"}">${r.noisy_runs}</td>` +
+             `<td class="value ${r.framing_errors ? "bad" : "meta"}">${r.framing_errors}</td>`;
+    }).join("");
+    return `<tr><td class="meta">${formatPercent(s.deviation_pct, percentDecimals(s.deviation_pct))}</td>` +
+           `<td class="meta">${measured}</td>${cells}</tr>`;
+  });
+  $("sweep-table").innerHTML = head + `<tbody>${rows.join("")}</tbody>`;
+}
+
+$("view-bench").addEventListener("click", () => setView("bench"));
+$("view-sweep").addEventListener("click", () => setView("sweep"));
+$("sweep-start").addEventListener("click", startSweep);
+$("sweep-stop").addEventListener("click", stopSweep);
+for (const id of ["sweep-from", "sweep-to", "sweep-step", "sweep-repeats"]) {
+  $(id).addEventListener("input", updateSweepPlan);
+}
+pollSweep();   // show a sweep that is still running or finished after a reload
+window.addEventListener("resize", () => {
+  if (lastSweepChart && document.body.classList.contains("mode-sweep")) {
+    drawSweepChart(lastSweepChart.steps, lastSweepChart.range);
+  }
+});
+
 $("console-clear").addEventListener("click", clearConsole);
+$("faults").addEventListener("change", onSettingsChanged);
+$("faults").addEventListener("input", (event) => {
+  if (event.target.id !== "deviation") onSettingsChanged();   // the deviation field has its own handler
+});
+$("start-check").addEventListener("change", onSettingsChanged);
+function updateFaultLabels() {
+  $("f-stop-len-value").textContent = `${$("f-stop-len").value} %`;
+  const receiverFormat = `${$("data-bits").value}${$("parity").value}${$("stop-bits").value}`;
+  const senderFormat = `${$("f-format-db").value}${$("f-format-par").value}${$("f-format-sb").value}`;
+  $("f-format-hint").textContent = senderFormat === receiverFormat
+    ? `Same as the receiver (${receiverFormat}): no fault.`
+    : `Receiver expects ${receiverFormat}.`;
+  $("start-check").disabled = $("oversampling").value !== "16";
+}
+$("f-stop-len").addEventListener("input", updateFaultLabels);
+for (const id of ["data-bits", "parity", "stop-bits", "f-format-db", "f-format-par", "f-format-sb"]) {
+  $(id).addEventListener("input", updateFaultLabels);
+}
+$("oversampling").addEventListener("input", updateFaultLabels);
+updateFaultLabels();
 
 new ResizeObserver(drawScope).observe($("scope"));
 
